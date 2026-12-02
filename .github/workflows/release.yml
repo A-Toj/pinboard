@@ -1,0 +1,35 @@
+name: Release installer
+
+# Push a tag like v0.1.0 and this builds the Windows installer on GitHub's
+# servers and attaches it to a GitHub Release. The portfolio links to
+# releases/latest/download/Pinboard-Setup.exe, which always gets the newest one.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # needed to create the release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      # Actions pinned to full commit SHAs, same as the portfolio's deploy workflow
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the installer
+        run: npm run dist -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false" # no code-signing certificate
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Pinboard-Setup.exe \
+            --title "Pinboard $GITHUB_REF_NAME" \
+            --notes "Windows installer (64-bit). Run Pinboard-Setup.exe and follow the setup wizard. The installer isn't code-signed yet, so Windows SmartScreen may warn you: choose More info, then Run anyway."

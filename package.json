@@ -37,7 +37,7 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
-      "artifactName": "Pinboard-Setup-${version}.${ext}",
+      "artifactName": "Pinboard-Setup.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

@@ -4,7 +4,9 @@ A desktop whiteboard where photos hang as polaroids that swing as you move them.
 
 ![A coast trip board with four pinned polaroids, sticky notes, arrows and the minimap](docs/screenshot.jpg)
 
-**[Try the demo board](https://tanrojbilling.com/demos/pinboard.html)** (an exported board, running in your browser)
+**[Download for Windows](https://github.com/A-Toj/pinboard/releases/latest/download/Pinboard-Setup.exe)** (64-bit installer) or **[try the demo board](https://tanrojbilling.com/demos/pinboard.html)** in your browser.
+
+The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 
 ## Features
 
@@ -41,6 +43,8 @@ npm start
 |---|---|
 | `npm test` | Drives the real app with simulated input: drawing, notes, swinging, undo, save and reopen, all three exports, the camera, the minimap and a performance stress test |
 | `npm run dist` | Builds the Windows installer into `dist/` |
+
+Pushing a tag like `v0.2.0` builds the installer on GitHub and publishes it as a release.
 
 ## Keys
 
