@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+<title>Pinboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="board" aria-label="Whiteboard"></canvas>
+<div id="hint"><strong>Drop a photo anywhere to hang it</strong><span>Or pick up a marker and start drawing</span></div>
+<div id="bar" role="toolbar" aria-label="Tools"></div>
+<div id="opts" role="toolbar" aria-label="Color and size"></div>
+<div id="corner">
+  <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+  <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+  <button id="lock" title="Camera lock (Y). Hold Space to center" aria-label="Camera lock"></button>
+  <button id="fit" title="Fit board (0)">100%</button>
+</div>
+<button id="share" title="Export a file anyone can open in a browser (Ctrl+E)">Export to share</button>
+<canvas id="map" aria-label="Minimap"></canvas>
+<div id="toast" role="status"></div>
+<input id="file" type="file" accept="image/*" multiple hidden>
+<script src="engine.js"></script>
+<script src="minimap.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
