@@ -13,8 +13,11 @@
     ['arrow', 'Arrow', 'L', '<path d="M5 19L19 5M10 5h9v9"/>'],
     ['text', 'Text', 'T', '<path d="M5 6h14M12 6v13"/>'],
     ['note', 'Sticky note', 'N', '<path d="M4 4h16v11l-5 5H4zM20 15h-5v5"/>'],
-    ['polaroid', 'Hang a photo', 'I', '<rect x="5" y="4" width="14" height="17" rx="1"/><path d="M8 7h8v8H8z"/><circle cx="12" cy="3" r="1"/>']
+    ['polaroid', 'Hang a photo', 'I', '<rect x="5" y="4" width="14" height="17" rx="1"/><path d="M8 7h8v8H8z"/><circle cx="12" cy="3" r="1"/>'],
+    ['tape', 'Tape title', 'G', '<path d="M4 8h16l-1.2 2 1.2 2-1.2 2 1.2 2H4l1.2-2L4 12l1.2-2z"/>']
   ];
+  const TAPES = ['#f4d35e', '#9fd3ea', '#f5a9b8', '#a9d8a1', '#f8b878', '#cbb8f0'];
+  const TAPE_FS = [22, 30, 44];
   const INKS = ['#1d2433', '#1f5fd0', '#d3352f', '#1a8f57', '#e2832b', '#8a4fc4'];
   const NOTES = ['#ffe58a', '#bfe0ff', '#ffc9c4', '#c5ecd0', '#ffd7a8', '#e0cffa'];
   const SIZES = [3, 6, 12];
@@ -53,11 +56,13 @@
     $('bar').innerHTML = TOOLS.map(([id, n, k, p]) => `<button data-t="${id}" title="${n} (${k})" aria-label="${n}">${svg(p)}</button>`).join('');
     $('bar').onclick = e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); };
     $('opts').innerHTML = INKS.map((c, i) => `<button class="sw" data-i="${i}" style="--c:${c}" aria-label="Color ${i + 1}"><i></i></button>`).join('') + '<span class="sep"></span>' +
-      SIZES.map((s, i) => `<button class="sz" data-s="${i}" aria-label="Size ${i + 1}"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('');
+      SIZES.map((s, i) => `<button class="sz" data-s="${i}" aria-label="Size ${i + 1}"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('') +
+      '<span class="sep flip-only"></span><button id="flipBtn" class="flip-only" title="Flip the photo over (F)">Flip</button>';
     $('opts').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.i) { ink = +b.dataset.i; restyle(it => { it.color = it.type === 'note' ? NOTES[ink] : INKS[ink]; }); }
-      else { size = +b.dataset.s; restyle(it => { if (it.size) it.size = SIZES[size]; if (it.type === 'text') it.fs = [20, 32, 56][size]; const r = board.rt(it); r.bb = null; }); }
+      if (b.id === 'flipBtn') return flip();
+      if (b.dataset.i) { ink = +b.dataset.i; restyle(it => { it.color = it.type === 'note' ? NOTES[ink] : it.type === 'tape' ? TAPES[ink] : INKS[ink]; }); }
+      else { size = +b.dataset.s; restyle(it => { if (it.size) it.size = SIZES[size]; if (it.type === 'text') it.fs = [20, 32, 56][size]; if (it.type === 'tape') it.fs = TAPE_FS[size]; const r = board.rt(it); r.bb = null; }); }
       refresh();
     };
     $('undo').innerHTML = svg('<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>'); $('redo').innerHTML = svg('<path d="M15 7l5 5-5 5M20 12H10a6 6 0 00-6 6"/>');
@@ -131,6 +136,8 @@
     for (const b of $('opts').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.i ? +b.dataset.i === ink : +b.dataset.s === size);
     $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length;
     $('hint').style.opacity = board.items.length || act || editor ? 0 : 1;
+    const hasPhoto = selected().some(i => i.type === 'polaroid');
+    for (const el of $('opts').querySelectorAll('.flip-only')) el.style.display = hasPhoto ? '' : 'none';
     $('opts').style.visibility = ['pan', 'eraser'].includes(tool) || (tool === 'select' && !sel.size) ? 'hidden' : 'visible';
   }
   function setTool(t) {
@@ -152,7 +159,7 @@
         const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
         const asset = PB.uid(); board.assets[asset] = c.toDataURL('image/jpeg', 0.88);
         const w = 220, ar = c.width / c.height;
-        made.push({ id: PB.uid(), type: 'polaroid', x: x + made.length * 250, y, w, h: PB.polaroidSize(w, ar).h, ar, asset, text: '', color: INKS[[2, 1, 3, 4][(board.items.length + made.length) % 4]], rest: (Math.random() - 0.5) * 0.12 });
+        made.push({ id: PB.uid(), type: 'polaroid', x: x + made.length * 250, y, w, h: PB.polaroidSize(w, ar).h, ar, asset, text: '', back: '', flipped: false, color: INKS[[2, 1, 3, 4][(board.items.length + made.length) % 4]], rest: (Math.random() - 0.5) * 0.12 });
       } catch (e) { toast(`Couldn't read ${f.name || 'that image'}`); }
     }
     if (!made.length) return;
@@ -168,16 +175,24 @@
   });
 
   // ---- Text editing ----
-  function edit(it, before, isNew) {
+  function edit(it, before, isNew, field = 'text') {
     endEdit();
     const ta = document.createElement('textarea'), z = board.cam.z;
     let x = it.x, y = it.y, w, fs = it.fs;
-    if (it.type === 'note') { fs = board.noteFont(it); x += it.w * 0.08; y += it.w * 0.08; w = it.w * 0.84; ta.style.whiteSpace = 'pre-wrap'; ta.style.height = it.h * 0.84 * z + 'px'; }
+    if (field === 'back') {
+      const s = PB.polaroidSize(it.w, it.ar); fs = board.backFont(it); w = it.w - s.m * 2.4;
+      x -= w / 2; y += -s.top + s.m * 1.3; ta.style.whiteSpace = 'pre-wrap'; ta.style.lineHeight = '1.38'; ta.maxLength = 2000;
+      ta.style.height = (s.h - s.m * 2.6) * z + 'px'; ta.placeholder = 'Write anything. Links like https://example.com become clickable.';
+    }
+    else if (it.type === 'tape') {
+      const t = board.tapeSize(it); w = Math.max(t.w, it.fs * 8); x -= w / 2; y -= it.fs * 0.72; ta.style.textAlign = 'center'; ta.maxLength = 120; ta.rows = 1;
+    }
+    else if (it.type === 'note') { fs = board.noteFont(it); x += it.w * 0.08; y += it.w * 0.08; w = it.w * 0.84; ta.style.whiteSpace = 'pre-wrap'; ta.style.height = it.h * 0.84 * z + 'px'; }
     else if (it.type === 'polaroid') { const s = PB.polaroidSize(it.w, it.ar); fs = it.w * 0.085; x -= s.iw / 2; y += -s.top + s.m + s.ih + it.w * 0.1 - fs * 0.7; w = s.iw; ta.style.textAlign = 'center'; ta.maxLength = 40; ta.rows = 1; }
     const p = board.toScreen(x, y);
     Object.assign(ta.style, { left: p.x + 'px', top: p.y + 'px', fontSize: fs * z + 'px', fontFamily: PB.HAND });
     if (it.type === 'text') ta.style.color = it.color;
-    ta.value = it.text;
+    ta.value = it[field] || '';
     const grow = () => {
       if (it.type !== 'text') return;
       board.ctx.save(); board.ctx.font = fs * z + 'px ' + PB.HAND;
@@ -186,16 +201,19 @@
     };
     if (w) ta.style.width = w * z + 'px';
     ta.oninput = grow; grow();
-    ta.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (it.type === 'polaroid' || e.ctrlKey))) { e.preventDefault(); endEdit(); } };
+    const oneLine = (it.type === 'polaroid' && field === 'text') || it.type === 'tape';
+    ta.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (oneLine || e.ctrlKey))) { e.preventDefault(); endEdit(); } };
     ta.onblur = () => endEdit();
-    document.body.append(ta); editor = { ta, it, before, isNew }; board.editing = it.id;
+    document.body.append(ta); editor = { ta, it, before, isNew, field }; board.editing = field === 'back' ? it.id + ':back' : it.id;
     ta.focus(); ta.select(); refresh(); board.wake();
   }
   function endEdit() {
     if (!editor) return;
-    const { ta, it, before, isNew } = editor; editor = null; board.editing = null;
+    const { ta, it, before, isNew, field } = editor; editor = null; board.editing = null;
     const v = ta.value; ta.onblur = null; ta.remove();
-    if (it.type === 'text' && !v.trim()) { board.items = board.items.filter(i => i !== it); sel.delete(it.id); if (!isNew) commit(before); }
+    if (field === 'back') { if (v !== (it.back || '')) { it.back = v; commit(before); } }
+    else if (['text', 'tape'].includes(it.type) && !v.trim() && isNew) { board.items = board.items.filter(i => i !== it); sel.delete(it.id); }
+    else if (it.type === 'text' && !v.trim()) { board.items = board.items.filter(i => i !== it); sel.delete(it.id); if (!isNew) commit(before); }
     else if (isNew || v !== it.text) { it.text = v; commit(before); }
     refresh(); board.wake();
   }
@@ -232,12 +250,19 @@
       if (it) {
         if (e.shiftKey) sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id);
         else if (!sel.has(it.id)) sel = new Set([it.id]);
-        if (sel.has(it.id)) startDrag(w, it, e);
+        if (sel.has(it.id)) { startDrag(w, it, e); act.link = !e.shiftKey && board.linkAt(it, w.x, w.y); }
       } else { if (!e.shiftKey) sel.clear(); act = { marquee: true, a: w, b: w, base: new Set(sel) }; }
     } else if (tool === 'pen') {
       const it = { id: PB.uid(), type: 'stroke', x: w.x, y: w.y, color, size: SIZES[size] / z, pts: [0, 0] };
       act = { pen: it, before: snap(), lx: w.x, ly: w.y }; board.items.push(it);
     } else if (tool === 'eraser') { act = { erase: true, before: snap(), any: false, last: w }; erase(w); }
+    else if (tool === 'tape') {
+      const before = snap();
+      const it = { id: PB.uid(), type: 'tape', x: w.x, y: w.y, color: TAPES[ink], fs: TAPE_FS[size], rot: (Math.random() - 0.5) * 0.12, text: '' };
+      board.items.push(it); board.popIn(it);
+      tool = 'select'; sel = new Set([it.id]); cursor(); e.preventDefault();
+      canvas.releasePointerCapture(e.pointerId); edit(it, before, true);
+    }
     else if (tool === 'text' || tool === 'note') {
       const before = snap();
       const it = tool === 'text' ? { id: PB.uid(), type: 'text', x: w.x, y: w.y - [20, 32, 56][size] * 0.7, color, fs: [20, 32, 56][size], text: '' }
@@ -263,7 +288,10 @@
   function pointerMove(e) {
     const w = board.toWorld(e.clientX, e.clientY);
     if (!act) {
-      if (tool === 'select') { board.brush(w.x, w.y); cursor(board.hit(w.x, w.y)); }
+      if (tool === 'select') {
+        board.brush(w.x, w.y); const over = board.hit(w.x, w.y); cursor(over);
+        if (over && board.linkAt(over, w.x, w.y)) canvas.style.cursor = 'pointer';
+      }
       return;
     }
     if (act.pan) { board.panBy(e.clientX - act.x, e.clientY - act.y); act.x = e.clientX; act.y = e.clientY; }
@@ -272,7 +300,7 @@
       if (!act.moved) {
         if (Math.hypot(dx, dy) * board.cam.z < 4) return;
         act.moved = true;
-        const front = act.items.map(q => q.it).filter(i => ['polaroid', 'note'].includes(i.type));
+        const front = act.items.map(q => q.it).filter(i => ['polaroid', 'note', 'tape'].includes(i.type));
         board.items = board.items.filter(i => !front.includes(i)).concat(front);
         for (const { it } of act.items) board.rt(it).liftT = 1;
       }
@@ -282,6 +310,7 @@
       const it = act.resize;
       if (it.type === 'polaroid') { const l = board.local(it, w.x, w.y); it.w = PB.clamp(Math.abs(l.x) * 2, 70, 1600); it.h = PB.polaroidSize(it.w, it.ar).h; }
       else if (it.type === 'arrow') { it.dx = w.x - it.x; it.dy = w.y - it.y; }
+      else if (it.type === 'tape') it.fs = PB.clamp(act.fs0 * Math.hypot(w.x - it.x, w.y - it.y) / Math.max(1, Math.hypot(act.start.x - it.x, act.start.y - it.y)), 10, 300);
       else if (it.type === 'text') it.fs = PB.clamp(act.fs0 * (w.y - it.y) / Math.max(1, act.start.y - it.y), 8, 600);
       else if (it.type === 'note') it.w = it.h = PB.clamp(Math.max(w.x - it.x, w.y - it.y), 60, 1600);
       else { it.w = Math.max(8, w.x - it.x); it.h = Math.max(8, w.y - it.y); }
@@ -324,6 +353,7 @@
         r.drag = null;
       }
       if (a.moved) commit(a.before);
+      else if (a.link) desktop.openLink(a.link); // a click (no drag) on a link on a photo's back
     } else if (a.resize) { if (a.changed) commit(a.before); }
     else if (a.pen) { board.rt(a.pen).path = null; commit(a.before); }
     else if (a.erase) { if (a.any) commit(a.before); }
@@ -340,8 +370,8 @@
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('dblclick', e => {
     if (tool !== 'select') return;
-    const w = board.toWorld(e.clientX, e.clientY), it = board.hit(w.x, w.y, i => ['text', 'note', 'polaroid'].includes(i.type));
-    if (it) edit(it, snap(), false);
+    const w = board.toWorld(e.clientX, e.clientY), it = board.hit(w.x, w.y, i => ['text', 'note', 'polaroid', 'tape'].includes(i.type));
+    if (it) edit(it, snap(), false, it.type === 'polaroid' && it.flipped ? 'back' : 'text');
   });
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); endEdit();
@@ -370,6 +400,14 @@
     if (act && ptr && (act.drag || act.marquee || act.shape) && (board.keys.x || board.keys.y)) pointerMove({ clientX: ptr.x, clientY: ptr.y, shiftKey: ptr.shift, replay: true });
   };
 
+  // ---- Flipping photos over ----
+  function flip() {
+    const photos = selected().filter(i => i.type === 'polaroid'); if (!photos.length || act) return;
+    endEdit(); const b = snap();
+    for (const it of photos) { it.flipped = !it.flipped; const r = board.rt(it); r.flipV += it.flipped ? 2 : -2; }
+    commit(b); board.wake();
+  }
+
   // ---- Keyboard ----
   const down = new Set();
   const has = (...k) => (k.some(x => down.has(x)) ? 1 : 0);
@@ -396,6 +434,7 @@
     if (e.key.toLowerCase() === 'm' && !e.repeat) { if (!map.held) { $('map').classList.toggle('off'); map.invalidate(); board.wake(); } return; }
     if (e.key.toLowerCase() === 'y' && !e.repeat) { if (!act) setLock(!locked); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') return remove();
+    if (e.key.toLowerCase() === 'f' && !e.repeat) return flip();
     if (e.key === 'Escape') { sel.clear(); if (!act) setTool('select'); return; }
     if (e.key === '0') return fit();
     if (e.key === '+' || e.key === '=') return board.zoomAt(board.W / 2, board.H / 2, 1.3);
@@ -418,9 +457,10 @@
       'canvas{touch-action:none}#board{position:fixed;inset:0;width:100%;height:100%;cursor:grab}#board:active{cursor:grabbing}' +
       '#map{position:fixed;right:16px;bottom:16px;width:250px;height:164px;background:#fdfdfc;border:1px solid #c3c9cf;border-radius:12px;box-shadow:0 6px 20px rgba(20,28,44,.14);cursor:crosshair}#map:active{cursor:crosshair}#map.off{display:none}' +
       '@media(max-width:700px){#map{width:150px;height:98px}}@media(max-height:360px){#map{width:150px;height:98px}}' +
+      '#tip{position:fixed;left:120px;bottom:24px;margin:0;color:#667085}@media(max-width:700px){#tip{display:none}}' +
       '#fit{position:fixed;left:16px;bottom:16px;padding:10px 16px;border:1px solid #dfe3e6;border-radius:10px;background:#fff;font:inherit;color:inherit;cursor:pointer}' +
       '#msg{position:fixed;inset:0;display:grid;place-content:center;pointer-events:none}</style></head><body>' +
-      '<canvas id="board"></canvas><canvas id="map" aria-label="Minimap"></canvas><div id="msg"></div><button id="fit">Fit board</button><noscript>Turn on JavaScript to view this board.</noscript>' +
+      '<canvas id="board"></canvas><canvas id="map" aria-label="Minimap"></canvas><div id="msg"></div><button id="fit">Fit board</button><p id="tip" hidden>Click a photo to flip it</p><noscript>Turn on JavaScript to view this board.</noscript>' +
       '<script type="application/json" id="data">' + data + '</script><script>' + s.engine + '</script><script>' + s.minimap + '</script><script>' + s.viewer + '</script></body></html>';
   }
   async function buildPng() { const c = await board.snapshot(8000); return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer()); }
@@ -464,6 +504,7 @@
     finally { busy = false; }
   }
   desktop.onCommand(run);
+  board.hints = true; // "Double-click to write" on empty photo backs
   build(); refresh(); cursor(); setLock(false, true);
   window.__app = { board, map, run, hang, setDoc, undo, redo, buildHtml, get sel() { return sel; }, get locked() { return locked; }, get dirty() { return dirty; } };
 })();

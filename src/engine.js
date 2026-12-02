@@ -6,7 +6,8 @@
   const HAND = '"Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive';
   const SURFACE = '#f7f8f7';
   const STEP = 1 / 240;
-  const TYPES = ['stroke', 'rect', 'ellipse', 'arrow', 'text', 'note', 'polaroid'];
+  const TYPES = ['stroke', 'rect', 'ellipse', 'arrow', 'text', 'note', 'polaroid', 'tape'];
+  const LINK = /https?:\/\/[^\s<>"']+/g;
   const reduced = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -34,12 +35,15 @@
         it.dx = num(r.dx, 50); it.dy = num(r.dy, 0); it.size = num(r.size, 4, 0.1, 400);
       } else if (r.type === 'text') {
         it.text = str(r.text); it.fs = num(r.fs, 28, 1, 2000);
+      } else if (r.type === 'tape') {
+        it.text = str(r.text, 120); it.fs = num(r.fs, 30, 4, 600); it.rot = num(r.rot, 0, -0.5, 0.5);
       } else {
         it.w = num(r.w, 160, 4, 1e5); it.h = num(r.h, 160, 4, 1e5);
         if (r.type === 'note') it.text = str(r.text);
         else if (r.type === 'polaroid') {
           if (!assets[r.asset]) continue;
           it.asset = r.asset; it.ar = num(r.ar, 1, 0.1, 10); it.rest = num(r.rest, 0, -1, 1); it.text = str(r.text, 200);
+          it.back = str(r.back, 2000); it.flipped = r.flipped === true;
         } else it.size = num(r.size, 4, 0.1, 400);
       }
       items.push(it);
@@ -129,7 +133,7 @@
     rt(it) {
       let r = this.rts.get(it.id);
       if (!r) {
-        r = { ang: it.rest || 0, av: 0, vx: 0, vy: 0, drag: null, lift: 0, liftV: 0, liftT: 0, pop: 1, popV: 0, path: null, lines: null, key: '' };
+        r = { ang: it.rest || 0, av: 0, vx: 0, vy: 0, drag: null, lift: 0, liftV: 0, liftT: 0, pop: 1, popV: 0, path: null, lines: null, key: '', flip: it.flipped ? 1 : 0, flipV: 0 };
         this.rts.set(it.id, r);
       }
       return r;
@@ -239,6 +243,9 @@
         r.av += ((reduced ? 0 : ax / L * Math.cos(r.ang)) - 2300 / Math.max(L, 40) * Math.sin(r.ang - it.rest) - r.av * 1.9) * dt;
         r.ang += r.av * dt;
         if (Math.abs(r.ang) > 1.25) { r.ang = clamp(r.ang, -1.25, 1.25); r.av *= -0.3; }
+        // Turning the card over: a slightly springy half turn about the pin
+        const ft = it.flipped ? 1 : 0;
+        if (reduced) { r.flip = ft; r.flipV = 0; } else { r.flipV += ((ft - r.flip) * 170 - r.flipV * 20) * dt; r.flip += r.flipV * dt; }
       } else if (it.type === 'note') {
         const target = reduced ? 0 : clamp(r.vx * 0.00012, -0.16, 0.16);
         r.av += ((target - r.ang) * 260 - r.av * 20) * dt; r.ang += r.av * dt;
@@ -252,7 +259,8 @@
       let busy = false;
       for (const it of this.items) {
         const r = this.rts.get(it.id); if (!r) continue;
-        const rest = it.type === 'polaroid' ? it.rest : 0;
+        const rest = it.type === 'polaroid' ? it.rest : 0, ft = it.flipped ? 1 : 0;
+        if (Math.abs(r.flip - ft) < 0.001 && Math.abs(r.flipV) < 0.01) { r.flip = ft; r.flipV = 0; } else if (it.type === 'polaroid') { busy = true; for (let i = 0; i < steps; i++) this.stepItem(it, r, STEP); continue; }
         if (!r.drag && !r.vx && !r.vy && Math.abs(r.ang - rest) < 0.0006 && Math.abs(r.av) < 0.004 && Math.abs(r.lift - r.liftT) < 0.002 && Math.abs(r.liftV) < 0.01 && Math.abs(r.pop - 1) < 0.001 && Math.abs(r.popV) < 0.01) {
           r.ang = rest; r.av = 0; r.lift = r.liftT; r.liftV = 0; r.pop = 1; r.popV = 0; continue;
         }
@@ -300,6 +308,14 @@
       }
       if (it.type === 'arrow') { const s = it.size * 3; return { x: Math.min(it.x, it.x + it.dx) - s, y: Math.min(it.y, it.y + it.dy) - s, X: Math.max(it.x, it.x + it.dx) + s, Y: Math.max(it.y, it.y + it.dy) + s }; }
       if (it.type === 'text') { const l = this.textLines(it); return { x: it.x, y: it.y, X: it.x + l.w, Y: it.y + l.lines.length * it.fs * 1.4 }; }
+      if (it.type === 'tape') {
+        const t = this.tapeSize(it), c = Math.cos(it.rot), s = Math.sin(it.rot), b = { x: 1e9, y: 1e9, X: -1e9, Y: -1e9 };
+        for (const [lx, ly] of [[-t.w / 2, -t.h / 2], [t.w / 2, -t.h / 2], [-t.w / 2, t.h / 2], [t.w / 2, t.h / 2]]) {
+          const x = it.x + lx * c - ly * s, y = it.y + lx * s + ly * c;
+          b.x = Math.min(b.x, x); b.X = Math.max(b.X, x); b.y = Math.min(b.y, y); b.Y = Math.max(b.Y, y);
+        }
+        return b;
+      }
       if (it.type === 'polaroid') {
         const a = this.rt(it).ang, c = Math.cos(a), s = Math.sin(a), top = -it.w * 0.055, b = { x: 1e9, y: 1e9, X: -1e9, Y: -1e9 };
         for (const [lx, ly] of [[-it.w / 2, top], [it.w / 2, top], [-it.w / 2, top + it.h], [it.w / 2, top + it.h]]) {
@@ -325,13 +341,27 @@
       }
       return r.lines;
     }
+    tapeSize(it) {
+      const r = this.rt(it), key = 'tape' + it.text + it.fs;
+      if (r.key !== key) { r.key = key; mctx.font = it.fs + 'px ' + HAND; r.tw = mctx.measureText(it.text || 'Title').width; }
+      return { w: r.tw + it.fs * 1.8, h: it.fs * 1.55 };
+    }
+    // The URL under a point on a polaroid's back, if the card is showing its back
+    linkAt(it, wx, wy) {
+      const r = this.rt(it);
+      if (it.type !== 'polaroid' || !it.flipped || r.flip < 0.9 || !r.links) return null;
+      const l = this.local(it, wx, wy), sc = r.pop * (1 + r.lift * 0.05), x = l.x / sc, y = l.y / sc;
+      const hit = r.links.find(q => x >= q.x - 2 && x <= q.x + q.w + 2 && y >= q.y - q.h / 2 - 2 && y <= q.y + q.h / 2 + 2);
+      return hit ? hit.url : null;
+    }
     local(it, wx, wy) {
-      const a = this.rt(it).ang, dx = wx - it.x, dy = wy - it.y, c = Math.cos(a), s = Math.sin(a);
+      const a = it.type === 'tape' ? it.rot : this.rt(it).ang, dx = wx - it.x, dy = wy - it.y, c = Math.cos(a), s = Math.sin(a);
       return { x: dx * c + dy * s, y: -dx * s + dy * c };
     }
     hitItem(it, x, y, pad) {
       const b = this.bounds(it);
       if (x < b.x - pad || x > b.X + pad || y < b.y - pad || y > b.Y + pad) return false;
+      if (it.type === 'tape') { const l = this.local(it, x, y), t = this.tapeSize(it); return Math.abs(l.x) <= t.w / 2 + pad && Math.abs(l.y) <= t.h / 2 + pad; }
       if (it.type === 'polaroid') { const l = this.local(it, x, y), top = -it.w * 0.055; return Math.abs(l.x) <= it.w / 2 && l.y >= top - 8 && l.y <= top + it.h; }
       if (it.type === 'stroke') {
         const p = it.pts, d = it.size / 2 + pad, lx = x - it.x, ly = y - it.y;
@@ -424,6 +454,24 @@
       g.font = it.fs + 'px ' + HAND; g.textBaseline = 'middle';
       this.textLines(it).lines.forEach((l, i) => g.fillText(l, 0, (i + 0.5) * it.fs * 1.4));
     }
+    // Washi tape: a translucent strip with torn ends, used as a title
+    draw_tape(g, it, r) {
+      const t = this.tapeSize(it), w = t.w, h = t.h, n = 7;
+      g.rotate(it.rot);
+      g.fillStyle = 'rgba(20,28,44,.14)'; g.fillRect(-w / 2 + 2, -h / 2 + 3, w, h);
+      g.beginPath(); g.moveTo(-w / 2, -h / 2); g.lineTo(w / 2, -h / 2);
+      for (let i = 1; i <= n; i++) g.lineTo(w / 2 + (i % 2 ? -h * 0.07 : 0), -h / 2 + h * i / n);
+      g.lineTo(-w / 2, h / 2);
+      for (let i = n - 1; i >= 0; i--) g.lineTo(-w / 2 + (i % 2 ? h * 0.07 : 0), -h / 2 + h * i / n);
+      g.closePath();
+      g.globalAlpha = 0.86; g.fillStyle = it.color; g.fill();
+      g.globalAlpha = 0.16; g.fillStyle = '#ffffff';
+      for (let x = -w / 2 + h * 0.3; x < w / 2; x += h * 0.55) g.fillRect(x, -h / 2, h * 0.16, h);
+      g.globalAlpha = 1;
+      if (this.editing === it.id) return;
+      g.fillStyle = it.text ? '#1d2433' : 'rgba(29,36,51,.4)'; g.font = it.fs + 'px ' + HAND; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(it.text || 'Title', 0, h * 0.04);
+    }
     noteFont(it) { return clamp(it.w * 0.11, 8, 60); }
     draw_note(g, it, r) {
       shadow(g, 2, 6 + r.lift * 14, it.w - 4, it.h - 4, 0.3 - r.lift * 0.1, 0.35 + r.lift * 0.4);
@@ -437,34 +485,89 @@
     }
     drawPolaroid(g, it, r, k) {
       const w = it.w, s = polaroidSize(w, it.ar), lift = r.lift, sc = r.pop * (1 + lift * 0.05);
+      // Flipping turns the card about its vertical axis: squash it, then show the other side
+      const turn = Math.cos(r.flip * Math.PI), sx = Math.max(Math.abs(turn), 0.02), back = r.flip > 0.5;
       g.scale(sc, sc);
       g.save();
       // Light comes from above, so the shadow stays below the card however it swings
-      g.translate(w * 0.012, w * (0.035 + lift * 0.09)); g.rotate(r.ang);
+      g.translate(w * 0.012, w * (0.035 + lift * 0.09)); g.rotate(r.ang); g.scale(sx, 1);
       shadow(g, -w / 2, -s.top, w, s.h, 0.42 - lift * 0.14, 0.28 + lift * 0.4);
       g.restore();
-      g.save(); g.rotate(r.ang);
-      g.fillStyle = '#fdfcf8'; g.beginPath(); g.roundRect(-w / 2, -s.top, w, s.h, w * 0.012); g.fill();
+      g.save(); g.rotate(r.ang); g.scale(sx, 1);
+      g.fillStyle = back ? '#f6f1e6' : '#fdfcf8'; g.beginPath(); g.roundRect(-w / 2, -s.top, w, s.h, w * 0.012); g.fill();
       g.lineWidth = w * 0.004; g.strokeStyle = '#dedbd2'; g.stroke();
-      const x = -s.iw / 2, y = -s.top + s.m, im = this.image(it.asset);
-      g.fillStyle = '#2b2f36'; g.fillRect(x, y, s.iw, s.ih);
-      if (im.mips) {
-        let m = im.mips[0]; const need = s.iw * k;
-        for (const q of im.mips) if (q.width >= need) m = q; else break;
-        const f = Math.max(s.iw / m.width, s.ih / m.height), sw = s.iw / f, sh = s.ih / f;
-        g.drawImage(m, (m.width - sw) / 2, (m.height - sh) / 2, sw, sh, x, y, s.iw, s.ih);
-      }
-      if (it.text && this.editing !== it.id) {
-        let fs = w * 0.085; g.font = fs + 'px ' + HAND;
-        const tw = g.measureText(it.text).width; if (tw > s.iw) { fs *= s.iw / tw; g.font = fs + 'px ' + HAND; }
-        g.fillStyle = '#1d2433'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(it.text, 0, y + s.ih + w * 0.1);
+      if (back) this.drawBack(g, it, r, s);
+      else {
+        const x = -s.iw / 2, y = -s.top + s.m, im = this.image(it.asset);
+        g.fillStyle = '#2b2f36'; g.fillRect(x, y, s.iw, s.ih);
+        if (im.mips) {
+          let m = im.mips[0]; const need = s.iw * k;
+          for (const q of im.mips) if (q.width >= need) m = q; else break;
+          const f = Math.max(s.iw / m.width, s.ih / m.height), sw = s.iw / f, sh = s.ih / f;
+          g.drawImage(m, (m.width - sw) / 2, (m.height - sh) / 2, sw, sh, x, y, s.iw, s.ih);
+        }
+        if (it.text && this.editing !== it.id) {
+          let fs = w * 0.085; g.font = fs + 'px ' + HAND;
+          const tw = g.measureText(it.text).width; if (tw > s.iw) { fs *= s.iw / tw; g.font = fs + 'px ' + HAND; }
+          g.fillStyle = '#1d2433'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(it.text, 0, y + s.ih + w * 0.1);
+        }
       }
       g.restore();
       const pr = w * 0.032;
       g.fillStyle = 'rgba(20,28,44,.28)'; g.beginPath(); g.ellipse(pr * 0.35, pr * 0.75, pr, pr * 0.8, 0, 0, 7); g.fill();
       g.fillStyle = it.color; g.beginPath(); g.arc(0, 0, pr, 0, 7); g.fill();
       g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(-pr * 0.3, -pr * 0.35, pr * 0.32, 0, 7); g.fill();
+    }
+
+    backFont(it) { return it.w * 0.07; }
+    // Lays out the back's words; links become their own tokens with click areas (r.links)
+    layoutBack(it, r, s) {
+      const text = it.back || '', key = text + '|' + it.w + '|' + it.ar;
+      if (r.backKey === key) return;
+      r.backKey = key;
+      const fs = this.backFont(it), lh = fs * 1.38, maxW = it.w - s.m * 2.4, x0 = -maxW / 2, top = -s.top + s.m * 1.3 + fs * 0.7;
+      mctx.font = fs + 'px ' + HAND;
+      const words = [], links = [];
+      for (const [pi, para] of text.split('\n').entries()) {
+        if (pi) words.push({ br: true });
+        for (const raw of para.split(' ')) {
+          if (!raw) continue;
+          LINK.lastIndex = 0; const isUrl = LINK.test(raw) && /^https?:\/\//.test(raw);
+          let label = isUrl ? raw.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : raw;
+          while (mctx.measureText(label).width > maxW && label.length > 4) label = label.slice(0, -2).replace(/\u2026?$/, '\u2026');
+          words.push({ text: label, url: isUrl ? raw.replace(/[.,;:!?)\]]+$/, '') : null, w: mctx.measureText(label).width });
+        }
+      }
+      const space = mctx.measureText(' ').width, out = [];
+      let x = x0, y = top;
+      for (const wd of words) {
+        if (wd.br) { x = x0; y += lh; continue; }
+        if (x > x0 && x + wd.w > x0 + maxW) { x = x0; y += lh; }
+        out.push({ ...wd, x, y });
+        if (wd.url) links.push({ url: wd.url, x, y, w: wd.w, h: fs });
+        x += wd.w + space;
+      }
+      r.backWords = out; r.links = links; r.backFs = fs; r.backBottom = -s.top + s.h - s.m;
+    }
+    drawBack(g, it, r, s) {
+      this.layoutBack(it, r, s);
+      // faint ruled lines, like the back of a print
+      g.strokeStyle = 'rgba(29,36,51,.07)'; g.lineWidth = it.w * 0.003;
+      for (let y = -s.top + s.m * 1.3 + r.backFs * 1.25; y < r.backBottom; y += r.backFs * 1.38) { g.beginPath(); g.moveTo(-it.w / 2 + s.m, y); g.lineTo(it.w / 2 - s.m, y); g.stroke(); }
+      if (this.editing === it.id + ':back') return;
+      g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = r.backFs + 'px ' + HAND;
+      g.save(); g.beginPath(); g.rect(-it.w / 2, -s.top, it.w, s.h - s.m * 0.5); g.clip();
+      if (!it.back && this.hints) {
+        g.fillStyle = 'rgba(29,36,51,.38)'; g.textAlign = 'center';
+        g.fillText('Double-click to write', 0, -s.top + s.h * 0.45);
+      }
+      for (const wd of r.backWords) {
+        g.fillStyle = wd.url ? '#1f5fd0' : '#1d2433';
+        g.fillText(wd.text, wd.x, wd.y);
+        if (wd.url) g.fillRect(wd.x, wd.y + r.backFs * 0.42, wd.w, Math.max(1, r.backFs * 0.06));
+      }
+      g.restore();
     }
 
     async snapshot(maxSide) {

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const fs = require('fs/promises');
 const path = require('path');
 
@@ -57,6 +57,11 @@ ipcMain.handle('sources', async () => ({
   title: name()
 }));
 ipcMain.handle('confirm-discard', confirmDiscard);
+// Links written on photo backs open in the default browser. Only plain web links are allowed.
+ipcMain.handle('open-link', (_e, url) => {
+  if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\/[^\s]+$/i.test(url)) return false;
+  shell.openExternal(url); return true;
+});
 ipcMain.handle('close-now', () => { forceClose = true; win.close(); });
 ipcMain.on('dirty', (_e, d) => { state.dirty = !!d; retitle(); });
 

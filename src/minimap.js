@@ -74,11 +74,14 @@
         else if (it.type === 'text') {
           const t = board.textLines(it);
           g.globalAlpha = 0.6; t.lines.forEach((l, i) => { if (l.trim()) g.fillRect(it.x, it.y + (i + 0.4) * it.fs * 1.4, t.w * Math.min(1, l.length / Math.max(1, ...t.lines.map(q => q.length))), Math.max(it.fs * 0.3, thin)); }); g.globalAlpha = 1;
+        } else if (it.type === 'tape') {
+          const t = board.tapeSize(it);
+          g.save(); g.translate(it.x, it.y); g.rotate(it.rot); g.globalAlpha = 0.85; g.fillRect(-t.w / 2, -t.h / 2, t.w, t.h); g.restore();
         } else {
           const s = PB.polaroidSize(it.w, it.ar), x = it.x - it.w / 2, y = it.y - s.top, im = board.image(it.asset);
           g.fillStyle = '#c3c9cf'; g.fillRect(x - thin * 0.6, y - thin * 0.6, it.w + thin * 1.2, s.h + thin * 1.2);
-          g.fillStyle = '#fdfcf8'; g.fillRect(x, y, it.w, s.h);
-          if (im.mips) g.drawImage(im.mips[im.mips.length - 1], it.x - s.iw / 2, y + s.m, s.iw, s.ih);
+          g.fillStyle = it.flipped ? '#f6f1e6' : '#fdfcf8'; g.fillRect(x, y, it.w, s.h);
+          if (im.mips && !it.flipped) g.drawImage(im.mips[im.mips.length - 1], it.x - s.iw / 2, y + s.m, s.iw, s.ih);
         }
       }
     }

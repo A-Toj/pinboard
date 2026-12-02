@@ -11,6 +11,8 @@ The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose
 ## Features
 
 - **Polaroids that move:** drop, paste or pick an image and it hangs from a pin. Drag it and it swings, lift it and it casts a deeper shadow, throw it and it slides.
+- **Flip photos over:** select a photo and press `F` (or Flip) to turn it over, then double-click the back to write on it. Links written there can be clicked, in the app and in shared boards, where clicking a photo flips it.
+- **Tape titles:** strips of washi tape (`G`) to label a group of photos.
 - **Drawing tools:** marker, eraser, rectangles, ellipses, arrows, text and sticky notes, with undo and redo.
 - **Strategy-game camera:** edge scrolling, WASD and arrow keys, a camera lock that follows the selected item (`Y`), hold `Space` to center on it, and zoom toward the cursor.
 - **Minimap:** click or drag it to jump anywhere on the board. `M` hides it.
@@ -53,6 +55,8 @@ Pushing a tag like `v0.2.0` builds the installer on GitHub and publishes it as a
 | `V` `H` `P` `E` | Select, pan, marker, eraser |
 | `R` `O` `L` `T` `N` | Rectangle, ellipse, arrow, text, sticky note |
 | `I` | Hang a photo |
+| `F` | Flip the selected photo |
+| `G` | Tape title |
 | `WASD` / arrows | Move the camera |
 | `Y` | Camera lock |
 | `Space` (hold) | Center on the selected item |

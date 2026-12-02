@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('desktop', {
   sources: () => ipcRenderer.invoke('sources'),
   confirmDiscard: () => ipcRenderer.invoke('confirm-discard'),
   closeNow: () => ipcRenderer.invoke('close-now'),
+  openLink: url => ipcRenderer.invoke('open-link', url),
   setDirty: d => ipcRenderer.send('dirty', d),
   onCommand: fn => ipcRenderer.on('command', (_e, c) => fn(c))
 });

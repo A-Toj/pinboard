@@ -9,6 +9,8 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const isolate = async w => { w.setAlwaysOnTop(true); w.setIgnoreMouseEvents(true); w.webContents.setBackgroundThrottling(false); w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); };
 app.setPath('userData', path.join(out, 'profile'));
+// Links on photo backs would open the real browser: record them instead
+const { shell } = require('electron'); const opened = []; shell.openExternal = async u => { opened.push(u); };
 dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: path.join(out, 'test.' + o.filters[0].extensions[0]) });
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(out, 'test.board')] });
 const main = require('../main.js');
@@ -45,13 +47,33 @@ app.whenReady().then(async () => {
     await sleep(9000);
     assert.strictEqual(await js('return __app.board.running'), false, 'loop sleeps once still');
     await js('__app.undo()'); assert(Math.abs(await js(`return __app.board.items.find(i=>i.id==="${pos.id}").x`) - pos.wx) < 0.01, 'undo restores position'); await js('__app.redo()');
+    // flip a photo, write on its back, click its link, then add a tape title
+    const dbl = async (x, y) => { ev('mouseMove', x, y); ev('mouseDown', x, y); ev('mouseUp', x, y); ev('mouseDown', x, y, { clickCount: 2 }); ev('mouseUp', x, y, { clickCount: 2 }); await sleep(250); };
+    await js('__app.board.fit(true)'); await sleep(300);
+    const cp = await js(`const b=__app.board,p=b.items.filter(i=>i.type==="polaroid").find(q=>b.hit(q.x,q.y+q.h*0.45)===q);return {...b.toScreen(p.x,p.y+p.h*0.45),id:p.id}`);
+    ev('mouseMove', cp.x, cp.y); ev('mouseDown', cp.x, cp.y); ev('mouseUp', cp.x, cp.y); await sleep(100); await key('f'); await sleep(60);
+    const midFlip = await js(`return __app.board.rt(__app.board.items.find(i=>i.id==="${cp.id}")).flip`);
+    await sleep(1400);
+    const fl = await js(`const p=__app.board.items.find(i=>i.id==="${cp.id}");return {f:p.flipped,r:__app.board.rt(p).flip}`);
+    assert(midFlip > 0.02 && midFlip < 0.98, 'flip animates ' + midFlip); assert.deepStrictEqual(fl, { f: true, r: 1 }, 'photo ends face down');
+    await shot('5-back-empty');
+    await dbl(cp.x, cp.y); await wc.insertText('Two days at the coast. More photos: https://tanrojbilling.com'); await key('Escape'); await sleep(300);
+    assert.strictEqual(await js(`return __app.board.items.find(i=>i.id==="${cp.id}").back`), 'Two days at the coast. More photos: https://tanrojbilling.com', 'writes on the back');
+    const lk = await js(`const b=__app.board,p=b.items.find(i=>i.id==="${cp.id}"),r=b.rt(p),q=r.links[0],a=r.ang,sc=r.pop*(1+r.lift*.05),lx=(q.x+q.w/2)*sc,ly=q.y*sc;return {...b.toScreen(p.x+lx*Math.cos(a)-ly*Math.sin(a),p.y+lx*Math.sin(a)+ly*Math.cos(a)),url:q.url}`);
+    ev('mouseMove', lk.x, lk.y); ev('mouseDown', lk.x, lk.y); ev('mouseUp', lk.x, lk.y); await sleep(300);
+    assert.deepStrictEqual(opened, ['https://tanrojbilling.com'], 'clicking a link on the back opens it');
+    await shot('6-back-written');
+    await key('g'); ev('mouseMove', 640, 230); ev('mouseDown', 640, 230); ev('mouseUp', 640, 230); await sleep(250);
+    await wc.insertText('Coast trip'); await key('Escape'); await sleep(900);
+    const tp = await js('return __app.board.items.filter(i=>i.type==="tape").map(i=>i.text)'); assert.deepStrictEqual(tp, ['Coast trip'], 'tape title');
+    await shot('7-tape');
     const before = await js('return JSON.stringify(__app.board.toDoc().items.map(({id,...r})=>r))');
     await js('await __app.run("save")'); assert.strictEqual(await js('return __app.dirty'), false);
     await js('await __app.run("export-html");await __app.run("export-png");await __app.run("export-pdf");await __app.run("open")');
     assert.deepStrictEqual(JSON.parse(await js("return JSON.stringify(__app.board.toDoc().items.map(({id,...r})=>r))")), JSON.parse(before), 'reopen matches');
     for (const f of ['board', 'html', 'png', 'pdf']) console.log(f, fs.statSync(path.join(out, 'test.' + f)).size, 'bytes');
     fs.writeFileSync(path.join(out, 'test.board'), '{"nope":1}'); await js('await __app.run("open")');
-    assert.strictEqual(await js('return __app.board.items.length'), 7, 'bad file leaves board alone');
+    assert.strictEqual(await js('return __app.board.items.length'), 8, 'bad file leaves board alone');
     errors.length = 0;
     // camera: edge scrolling, lock, Space
     const cam = () => js('const c=__app.board.cam;return {x:c.x,y:c.y,z:c.z}');
@@ -110,11 +132,20 @@ app.whenReady().then(async () => {
     const v = new BrowserWindow({ width: 1200, height: 800, webPreferences: { sandbox: true } });
     v.webContents.on('console-message', (...a) => { const d = a[0]; if (d && (d.level === 'error' || a[1] === 3)) errors.push('viewer ' + (d.message || a[2])); });
     await v.loadFile(path.join(out, 'test.html')); win.hide(); v.focus(); await isolate(v); await sleep(800);
-    assert.strictEqual(await v.webContents.executeJavaScript('__board.items.length'), 7, 'viewer shows every item');
+    assert.strictEqual(await v.webContents.executeJavaScript('__board.items.length'), 8, 'viewer shows every item');
     const vp = await v.webContents.executeJavaScript('(()=>{const p=__board.items.find(i=>i.type==="polaroid");return __board.toScreen(p.x,p.y+p.h*.7)})()');
     for (let i = -10; i <= 10; i++) { v.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(vp.x + i * 8), y: Math.round(vp.y) }); await sleep(12); }
     console.log('viewer', JSON.stringify({ vp, focused: v.isFocused(), visible: v.isVisible(), size: v.getContentSize(), last: await v.webContents.executeJavaScript('({b:__board.lastBrush||null,W:__board.W,H:__board.H,reduced:PB.reduced,av:__board.items.filter(i=>i.type==="polaroid").map(p=>[__board.rt(p).av,__board.rt(p).ang])})') }));
     const va = await v.webContents.executeJavaScript('Math.max(...__board.items.filter(i=>i.type==="polaroid").map(p=>Math.abs(__board.rt(p).av)))'); assert(va > 0.05, 'viewer photos swing ' + va);
+    // exported board: click a link on a back, click a photo to flip it
+    await v.webContents.executeJavaScript('window.__opened=[];window.open=u=>{window.__opened.push(u)};__board.fit(true);0'); await sleep(900);
+    const vl = await v.webContents.executeJavaScript(`(()=>{const b=__board,p=b.items.find(i=>i.back),r=b.rt(p),q=r.links[0],a=r.ang,sc=r.pop*(1+r.lift*.05),lx=(q.x+q.w/2)*sc,ly=q.y*sc;return b.toScreen(p.x+lx*Math.cos(a)-ly*Math.sin(a),p.y+lx*Math.sin(a)+ly*Math.cos(a))})()`);
+    v.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(vl.x), y: Math.round(vl.y) }); v.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(vl.x), y: Math.round(vl.y), button: 'left', clickCount: 1 }); v.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(vl.x), y: Math.round(vl.y), button: 'left', clickCount: 1 }); await sleep(300);
+    assert.deepStrictEqual(await v.webContents.executeJavaScript('window.__opened'), ['https://tanrojbilling.com'], 'link on the back opens from the export');
+    const hp = await v.webContents.executeJavaScript(`(()=>{const b=__board,p=b.items.filter(i=>i.type==="polaroid"&&!i.flipped).find(q=>b.hit(q.x,q.y+q.h*0.45)===q);window.__flipId=p.id;return b.toScreen(p.x,p.y+p.h*0.45)})()`);
+    v.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(hp.x), y: Math.round(hp.y), button: 'left', clickCount: 1 }); v.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(hp.x), y: Math.round(hp.y), button: 'left', clickCount: 1 }); await sleep(1500);
+    assert.strictEqual(await v.webContents.executeJavaScript('__board.items.find(i=>i.id===window.__flipId).flipped'), true, 'clicking a photo in the export flips it');
+    fs.writeFileSync(path.join(out, '4b-viewer-flipped.png'), (await v.webContents.capturePage()).toPNG());
     fs.writeFileSync(path.join(out, '4-viewer.png'), (await v.webContents.capturePage()).toPNG());
     // the exported map
     const vjs = c => v.webContents.executeJavaScript(`(async()=>{${c}})()`);
