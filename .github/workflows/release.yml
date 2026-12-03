@@ -1,14 +1,25 @@
 name: Release installer
 
 # Push a tag like v0.1.0 and this builds the Windows installer on GitHub's
-# servers and attaches it to a GitHub Release. The portfolio links to
-# releases/latest/download/Pinboard-Setup.exe, which always gets the newest one.
+# servers, signs it with Azure Artifact Signing, and attaches it to a GitHub
+# Release. The portfolio links to releases/latest/download/Pinboard-Setup.exe,
+# which always gets the newest one.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write # needed to create the release
+
+# Azure Artifact Signing. These are identifiers, not passwords; the only secret
+# is AZURE_CLIENT_SECRET, which lives in the repo's Actions secrets.
+env:
+  AZURE_TENANT_ID: edf7bdea-f4ee-44ae-a32b-b8e77056a306
+  AZURE_CLIENT_ID: ba729d85-845c-4751-9416-d70c8aaeb4f9
+  SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
+  SIGNING_ACCOUNT: tanrojsigning
+  SIGNING_PROFILE: pinboard-public
+  PUBLISHER: Tanroj Billing
 
 jobs:
   windows:
@@ -21,10 +32,28 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build the installer
-        run: npm run dist -- --publish never
+      # Signing is configured here rather than in package.json, so local
+      # `npm run dist` builds keep working without Azure credentials.
+      - name: Build and sign the installer
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false" # no code-signing certificate
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          npm run dist -- --publish never \
+            -c.forceCodeSigning=true \
+            "-c.win.azureSignOptions.publisherName=$PUBLISHER" \
+            "-c.win.azureSignOptions.endpoint=$SIGNING_ENDPOINT" \
+            "-c.win.azureSignOptions.codeSigningAccountName=$SIGNING_ACCOUNT" \
+            "-c.win.azureSignOptions.certificateProfileName=$SIGNING_PROFILE"
+      # Never publish an installer that isn't validly signed by the right publisher
+      - name: Check the signature
+        shell: pwsh
+        run: |
+          foreach ($f in @('dist/Pinboard-Setup.exe', 'dist/win-unpacked/Pinboard.exe')) {
+            $s = Get-AuthenticodeSignature $f
+            Write-Host "$f : $($s.Status) : $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "CN=$env:PUBLISHER") { throw "$f is not signed by $env:PUBLISHER" }
+          }
       - name: Create the release
         shell: bash
         env:
@@ -32,4 +61,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/Pinboard-Setup.exe \
             --title "Pinboard $GITHUB_REF_NAME" \
-            --notes "Windows installer (64-bit). Run Pinboard-Setup.exe and follow the setup wizard. The installer isn't code-signed yet, so Windows SmartScreen may warn you: choose More info, then Run anyway."
+            --notes "Windows installer (64-bit), signed by $PUBLISHER. Run Pinboard-Setup.exe and follow the setup wizard."
