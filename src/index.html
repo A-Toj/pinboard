@@ -8,7 +8,7 @@
 </head>
 <body>
 <canvas id="board" aria-label="Whiteboard"></canvas>
-<div id="hint"><strong>Drop a photo anywhere to hang it</strong><span>Or pick up a marker and start drawing</span></div>
+<div id="hint"><strong>Drop a photo anywhere to hang it</strong><span>Or press I to choose one from the library, or pick up a marker and start drawing</span></div>
 <div id="bar" role="toolbar" aria-label="Tools"></div>
 <div id="opts" role="toolbar" aria-label="Color and size"></div>
 <div id="corner">
@@ -20,9 +20,17 @@
 <button id="share" title="Export a file anyone can open in a browser (Ctrl+E)">Export to share</button>
 <canvas id="map" aria-label="Minimap"></canvas>
 <div id="toast" role="status"></div>
+<dialog id="picker" aria-labelledby="pickerTitle">
+  <h2 id="pickerTitle">Hang a photo</h2>
+  <button id="ownPhoto" class="primary">Choose your own photo…</button>
+  <p>Or pick one from the library</p>
+  <div id="library"></div>
+  <button id="pickerClose">Cancel</button>
+</dialog>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <script src="engine.js"></script>
 <script src="minimap.js"></script>
+<script src="library.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

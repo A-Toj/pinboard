@@ -10,6 +10,7 @@ The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose
 
 ## Features
 
+- **Photo library:** press `I` to choose your own photo or one of eight built-in landscapes. The library is drawn by code, so it adds almost nothing to the app's size.
 - **Polaroids that move:** drop, paste or pick an image and it hangs from a pin. Drag it and it swings, lift it and it casts a deeper shadow, throw it and it slides.
 - **Flip photos over:** select a photo and press `F` (or Flip) to turn it over, then double-click the back to write on it. Links written there can be clicked, in the app and in shared boards, where clicking a photo flips it.
 - **Tape titles:** strips of washi tape (`G`) to label a group of photos.

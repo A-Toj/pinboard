@@ -67,13 +67,22 @@ app.whenReady().then(async () => {
     await wc.insertText('Coast trip'); await key('Escape'); await sleep(900);
     const tp = await js('return __app.board.items.filter(i=>i.type==="tape").map(i=>i.text)'); assert.deepStrictEqual(tp, ['Coast trip'], 'tape title');
     await shot('7-tape');
+    // photo picker: I opens it, a library tile hangs a built-in photo
+    await js('__app.sel.clear()'); const n0 = await js('return __app.board.items.filter(i=>i.type==="polaroid").length');
+    await key('i'); await sleep(400);
+    const pk = await js(`const d=document.getElementById('picker'),b=d.querySelectorAll('#library button');return {open:d.open,tiles:b.length,names:[...b].map(x=>x.textContent),box:(r=>({x:r.left+r.width/2,y:r.top+r.height/2}))(b[2].getBoundingClientRect())}`);
+    assert.strictEqual(pk.open, true, 'I opens the picker'); assert.strictEqual(pk.tiles, 8, 'eight library photos'); await shot('8-picker');
+    ev('mouseMove', pk.box.x, pk.box.y); ev('mouseDown', pk.box.x, pk.box.y); ev('mouseUp', pk.box.x, pk.box.y); await sleep(1200);
+    const lib = await js(`const p=__app.board.items.filter(i=>i.type==="polaroid");return {n:p.length,open:document.getElementById('picker').open,jpeg:__app.board.assets[p[p.length-1].asset].startsWith("data:image/jpeg"),kb:Math.round(__app.board.assets[p[p.length-1].asset].length/1024)}`);
+    assert.deepStrictEqual([lib.n, lib.open, lib.jpeg], [n0 + 1, false, true], 'library photo hung: ' + JSON.stringify(lib)); console.log('library photo', pk.names[2], lib.kb, 'KB in the board');
+    await key('i'); await sleep(300); await key('Escape'); await sleep(200); assert.strictEqual(await js('return document.getElementById("picker").open'), false, 'Escape closes the picker');
     const before = await js('return JSON.stringify(__app.board.toDoc().items.map(({id,...r})=>r))');
     await js('await __app.run("save")'); assert.strictEqual(await js('return __app.dirty'), false);
     await js('await __app.run("export-html");await __app.run("export-png");await __app.run("export-pdf");await __app.run("open")');
     assert.deepStrictEqual(JSON.parse(await js("return JSON.stringify(__app.board.toDoc().items.map(({id,...r})=>r))")), JSON.parse(before), 'reopen matches');
     for (const f of ['board', 'html', 'png', 'pdf']) console.log(f, fs.statSync(path.join(out, 'test.' + f)).size, 'bytes');
     fs.writeFileSync(path.join(out, 'test.board'), '{"nope":1}'); await js('await __app.run("open")');
-    assert.strictEqual(await js('return __app.board.items.length'), 8, 'bad file leaves board alone');
+    assert.strictEqual(await js('return __app.board.items.length'), 9, 'bad file leaves board alone');
     errors.length = 0;
     // camera: edge scrolling, lock, Space
     const cam = () => js('const c=__app.board.cam;return {x:c.x,y:c.y,z:c.z}');
@@ -132,7 +141,7 @@ app.whenReady().then(async () => {
     const v = new BrowserWindow({ width: 1200, height: 800, webPreferences: { sandbox: true } });
     v.webContents.on('console-message', (...a) => { const d = a[0]; if (d && (d.level === 'error' || a[1] === 3)) errors.push('viewer ' + (d.message || a[2])); });
     await v.loadFile(path.join(out, 'test.html')); win.hide(); v.focus(); await isolate(v); await sleep(800);
-    assert.strictEqual(await v.webContents.executeJavaScript('__board.items.length'), 8, 'viewer shows every item');
+    assert.strictEqual(await v.webContents.executeJavaScript('__board.items.length'), 9, 'viewer shows every item');
     const vp = await v.webContents.executeJavaScript('(()=>{const p=__board.items.find(i=>i.type==="polaroid");return __board.toScreen(p.x,p.y+p.h*.7)})()');
     for (let i = -10; i <= 10; i++) { v.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(vp.x + i * 8), y: Math.round(vp.y) }); await sleep(12); }
     console.log('viewer', JSON.stringify({ vp, focused: v.isFocused(), visible: v.isVisible(), size: v.getContentSize(), last: await v.webContents.executeJavaScript('({b:__board.lastBrush||null,W:__board.W,H:__board.H,reduced:PB.reduced,av:__board.items.filter(i=>i.type==="polaroid").map(p=>[__board.rt(p).av,__board.rt(p).ang])})') }));

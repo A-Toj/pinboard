@@ -142,7 +142,7 @@
   }
   function setTool(t) {
     endEdit();
-    if (t === 'polaroid') { $('file').click(); return; }
+    if (t === 'polaroid') { openPicker(); return; }
     tool = t; if (t !== 'select') sel.clear(); cursor(); refresh(); board.wake();
   }
   function cursor(over) { canvas.style.cursor = act && act.pan ? 'grabbing' : tool === 'pan' ? 'grab' : tool === 'select' ? (over ? 'grab' : 'default') : tool === 'text' ? 'text' : 'crosshair'; }
@@ -150,23 +150,55 @@
 
   // ---- Photos ----
   async function hang(files, x, y) {
-    const made = [];
+    const canvases = [];
     for (const f of files) {
       if (!f.type.startsWith('image/')) continue;
       try {
         const bmp = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
         const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
         const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+        canvases.push(c);
+      } catch (e) { toast(`Couldn't read ${f.name || 'that image'}`); }
+    }
+    return hangCanvases(canvases, x, y);
+  }
+  // Turns pictures into polaroids. Each becomes a JPEG inside the board, so boards stay one file.
+  async function hangCanvases(canvases, x, y) {
+    const made = [];
+    for (const c of canvases) {
+      {
         const asset = PB.uid(); board.assets[asset] = c.toDataURL('image/jpeg', 0.88);
         const w = 220, ar = c.width / c.height;
         made.push({ id: PB.uid(), type: 'polaroid', x: x + made.length * 250, y, w, h: PB.polaroidSize(w, ar).h, ar, asset, text: '', back: '', flipped: false, color: INKS[[2, 1, 3, 4][(board.items.length + made.length) % 4]], rest: (Math.random() - 0.5) * 0.12 });
-      } catch (e) { toast(`Couldn't read ${f.name || 'that image'}`); }
+      }
     }
     if (!made.length) return;
     await new Promise(r => { const ids = made.map(m => board.image(m.asset).ready); Promise.all(ids).then(r); });
     const before = snap(); board.items.push(...made); made.forEach(m => board.popIn(m));
     sel = new Set(made.map(m => m.id)); tool = 'select'; commit(before); cursor();
   }
+  // ---- Photo picker: your own photo, or one from the built-in library ----
+  let thumbs = false;
+  function openPicker() {
+    endEdit();
+    if (!thumbs) {
+      thumbs = true;
+      for (const [i, scene] of PB.library.entries()) {
+        const b = document.createElement('button'); b.dataset.scene = i; b.setAttribute('aria-label', 'Hang ' + scene.name);
+        b.append(scene.paint(280), scene.name); $('library').append(b);
+      }
+    }
+    $('picker').showModal(); $('ownPhoto').focus();
+  }
+  $('ownPhoto').onclick = () => { $('picker').close(); $('file').click(); };
+  $('pickerClose').onclick = () => $('picker').close();
+  $('picker').addEventListener('click', e => { if (e.target === $('picker')) $('picker').close(); }); // click outside the box
+  $('library').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('picker').close();
+    hangCanvases([PB.library[+b.dataset.scene].paint(960)], board.cam.x, board.cam.y - 100);
+  };
+
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); const w = board.toWorld(e.clientX, e.clientY); hang([...e.dataTransfer.files], w.x, w.y); });
   addEventListener('paste', e => {
@@ -419,7 +451,7 @@
     board.items.push(...copies); copies.forEach(c => board.popIn(c)); sel = new Set(copies.map(c => c.id)); commit(b);
   }
   addEventListener('keydown', e => {
-    if (editor) return;
+    if (editor || $('picker').open) return;
     if (e.ctrlKey || e.metaKey) {
       const k = e.key.toLowerCase();
       if (act) return;
@@ -506,5 +538,5 @@
   desktop.onCommand(run);
   board.hints = true; // "Double-click to write" on empty photo backs
   build(); refresh(); cursor(); setLock(false, true);
-  window.__app = { board, map, run, hang, setDoc, undo, redo, buildHtml, get sel() { return sel; }, get locked() { return locked; }, get dirty() { return dirty; } };
+  window.__app = { board, openPicker, map, run, hang, setDoc, undo, redo, buildHtml, get sel() { return sel; }, get locked() { return locked; }, get dirty() { return dirty; } };
 })();
