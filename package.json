@@ -1,6 +1,6 @@
 {
   "name": "pinboard",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A whiteboard with hanging polaroids that exports to a single shareable file",
   "main": "main.js",
   "private": true,

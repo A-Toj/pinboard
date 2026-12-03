@@ -6,7 +6,7 @@ A desktop whiteboard where photos hang as polaroids that swing as you move them.
 
 **[Download for Windows](https://github.com/A-Toj/pinboard/releases/latest/download/Pinboard-Setup.exe)** (64-bit installer) or **[try the demo board](https://tanrojbilling.com/demos/pinboard.html)** in your browser.
 
-The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
+The installer is signed by Tanroj Billing. While a new release is still building up downloads, Windows SmartScreen may still warn you: check that the publisher is Tanroj Billing, then choose **More info** and **Run anyway**.
 
 ## Features
 
